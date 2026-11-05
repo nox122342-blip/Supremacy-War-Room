@@ -15,6 +15,7 @@ data/
 backend-data/
 .env
 release/
+Website Supremacy/
 *.keystore
 android/.gradle/
 android/build/

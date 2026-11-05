@@ -9,6 +9,7 @@ Supremacy War Room is a strategy-sharing and command-planning app for **Supremac
 - **Strategy feed** – browse community game plans with search and category filters (Economy, Warfare, Diplomacy, Logistics). The feed loads in pages with a "Load more" option.
 - **Publish strategies** – share a plan with a title, faction, theatre, category, game phase (Early, Mid, Late), summary, up to 8 steps, and tags.
 - **Interactive map** – every strategy is placed on a globe/world map by theatre (North America, South America, Europe, Middle East, Africa, Asia-Pacific, or Global).
+- **Strategic map** – open the full operational map from the top navigation (use **War room** to return). Pan and zoom, inspect intel for playable countries, place attack/defend/support/friendly/enemy/HQ markers, plan routes, edit each operation's strategy, troops, and notes, and pick a map colour theme. It runs inside the app and works offline.
 - **Comments** – discuss any strategy with other commanders.
 - **Private messages** – send one-to-one messages to other registered users, with unread counts.
 - **Alliances** – create or join an alliance (up to 128 members).

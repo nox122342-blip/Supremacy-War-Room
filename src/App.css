@@ -179,6 +179,10 @@ textarea {
   font: inherit;
 }
 
+.content-grid[hidden] {
+  display: none;
+}
+
 .topbar {
   position: relative;
   z-index: 30;

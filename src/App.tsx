@@ -1,5 +1,6 @@
 import { type CSSProperties, type FormEvent, useEffect, useMemo, useRef, useState } from 'react'
 import { Capacitor } from '@capacitor/core'
+import StrategicMap from './StrategicMap'
 import './App.css'
 
 declare const __APP_VERSION__: string
@@ -487,6 +488,7 @@ function App() {
   const [userQuery, setUserQuery] = useState('')
   const [userResults, setUserResults] = useState<User[]>([])
   const [menuOpen, setMenuOpen] = useState(false)
+  const [mapViewOpen, setMapViewOpen] = useState(false)
   const [serverDraft, setServerDraft] = useState(() => localStorage.getItem('supremacy.apiUrl') || defaultApiBaseUrl)
   const [configuredServer, setConfiguredServer] = useState(() => localStorage.getItem('supremacy.apiUrl') || '')
   const feedRequestVersion = useRef(0)
@@ -1104,7 +1106,7 @@ function App() {
       <div
         className="hologram-globe"
         aria-hidden="true"
-        style={{ ...hologramBounds, visibility: highPriorityOpen ? 'hidden' : hologramBounds.visibility }}
+        style={{ ...hologramBounds, visibility: highPriorityOpen || mapViewOpen ? 'hidden' : hologramBounds.visibility }}
       >
         <SpinningGlobeMap />
         <div className="globe-map-fallback" />
@@ -1120,6 +1122,14 @@ function App() {
         </div>
 
         <nav className="header-actions" aria-label="Main navigation">
+          <button
+            className={mapViewOpen ? 'primary-button' : 'ghost-button'}
+            type="button"
+            aria-pressed={mapViewOpen}
+            onClick={() => setMapViewOpen((open) => !open)}
+          >
+            {mapViewOpen ? 'War room' : 'Strategic map'}
+          </button>
           {user && !offlineMode ? (
             <button className="ghost-button" type="button" onClick={() => {
               if (messagesOpen) {
@@ -1338,7 +1348,9 @@ function App() {
         </section>
       ) : null}
 
-      <div className="content-grid">
+      {mapViewOpen ? <StrategicMap onClose={() => setMapViewOpen(false)} /> : null}
+
+      <div className="content-grid" hidden={mapViewOpen}>
         <main className="main-panel">
           <section className="hero-panel panel">
             <div className="hero-copy">
