@@ -39,9 +39,13 @@ const webOutput = join(externalOutput, 'nsis-web')
 const files = await readdir(webOutput)
 const stub = files.find((name) => name === `Supremacy-War-Room-${version}-x64.exe`)
 const appPackage = files.find((name) => name.endsWith('-x64.nsis.7z'))
-if (!stub || appPackage !== packageName) throw new Error(`Web installer files were not produced in ${webOutput}.`)
+if (!stub || appPackage !== packageName || !files.includes('latest.yml')) {
+  throw new Error(`Web installer and update metadata were not produced in ${webOutput}.`)
+}
 
 await mkdir(projectOutput, { recursive: true })
 await copyFile(join(webOutput, stub), join(projectOutput, 'Supremacy-War-Room-Setup.exe'))
+await copyFile(join(webOutput, stub), join(projectOutput, stub))
 await copyFile(join(webOutput, appPackage), join(projectOutput, appPackage))
+await copyFile(join(webOutput, 'latest.yml'), join(projectOutput, 'latest.yml'))
 console.log(`Web installer created: ${join(projectOutput, 'Supremacy-War-Room-Setup.exe')} (downloads ${packageUrl})`)

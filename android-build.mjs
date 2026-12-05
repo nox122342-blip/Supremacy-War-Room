@@ -113,7 +113,7 @@ const apkPath = join(
 const outputDirectory = join(projectRoot, 'release')
 const deliveredApk = join(
   outputDirectory,
-  `Supremacy War Room${releaseBuild ? ' Release' : ''}.apk`,
+  releaseBuild ? 'Supremacy-War-Room-Release.apk' : 'Supremacy War Room.apk',
 )
 
 if (!existsSync(apkPath)) throw new Error(`Gradle completed but the APK was not found at ${apkPath}.`)

@@ -1,7 +1,7 @@
 {
   "name": "supremacy-strategy-app",
   "private": true,
-  "version": "1.0.16",
+  "version": "1.0.17",
   "description": "Strategy sharing and command planning for Supremacy: World War 3.",
   "author": "Supremacy War Room",
   "type": "module",
@@ -26,6 +26,7 @@
     "@capacitor/core": "^8.4.3",
     "@supabase/supabase-js": "^2.118.0",
     "bcryptjs": "^3.0.3",
+    "electron-updater": "^6.7.3",
     "express": "^5.2.1",
     "express-session": "^1.19.0",
     "react": "^19.2.8",
@@ -55,6 +56,13 @@
     "directories": {
       "output": "release"
     },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "nox122342-blip",
+        "repo": "Supremacy-War-Room"
+      }
+    ],
     "npmRebuild": false,
     "files": [
       "dist/**/*",

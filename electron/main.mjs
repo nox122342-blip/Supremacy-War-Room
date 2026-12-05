@@ -1,4 +1,5 @@
 import { app, BrowserWindow, protocol, shell } from 'electron'
+import updater from 'electron-updater'
 import { readFile } from 'node:fs/promises'
 import { extname, resolve, sep } from 'node:path'
 
@@ -72,6 +73,7 @@ app.whenReady().then(async () => {
         nodeIntegration: false,
         sandbox: true,
         spellcheck: false,
+        preload: resolve(app.getAppPath(), 'electron', 'preload.cjs'),
       },
     })
     window.once('ready-to-show', () => window.show())
@@ -83,6 +85,39 @@ app.whenReady().then(async () => {
   }
 
   createWindow()
+  if (app.isPackaged && process.platform === 'win32') {
+    const { autoUpdater } = updater
+    let checking = false
+    const notify = (message) => {
+      for (const window of BrowserWindow.getAllWindows()) {
+        window.webContents.send('update-status', message)
+      }
+    }
+    autoUpdater.autoDownload = true
+    autoUpdater.disableWebInstaller = false
+    autoUpdater.on('update-available', (info) => notify(`Downloading update ${info.version} automatically. The app will restart to install it.`))
+    autoUpdater.on('update-downloaded', () => {
+      notify('Update downloaded. Restarting to install it.')
+      autoUpdater.quitAndInstall(true, true)
+    })
+    autoUpdater.on('error', (error) => {
+      console.error('Automatic update failed:', error)
+      notify('Automatic update failed. Check your connection or download the latest installer from GitHub.')
+    })
+    const check = async () => {
+      if (checking) return
+      checking = true
+      try {
+        await autoUpdater.checkForUpdates()
+      } catch (error) {
+        console.error('Could not check for updates:', error)
+      } finally {
+        checking = false
+      }
+    }
+    setTimeout(check, 8000)
+    setInterval(check, 6 * 60 * 60 * 1000)
+  }
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })

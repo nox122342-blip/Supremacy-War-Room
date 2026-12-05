@@ -1,6 +1,7 @@
 import { type CSSProperties, type FormEvent, useEffect, useMemo, useRef, useState } from 'react'
-import { Capacitor } from '@capacitor/core'
+import { Capacitor, registerPlugin } from '@capacitor/core'
 import StrategicMap, { type StrategicPlan } from './StrategicMap'
+import { getAndroidUpdate, type AppUpdate } from './updateCheck'
 import './App.css'
 
 declare const __APP_VERSION__: string
@@ -8,43 +9,27 @@ declare const __APP_VERSION__: string
 const RELEASES_API = 'https://api.github.com/repos/nox122342-blip/Supremacy-War-Room/releases/latest'
 const UPDATE_CHECK_INTERVAL = 6 * 60 * 60 * 1000
 
-type AppUpdate = { version: string; url: string }
+type UpdateStatus = 'downloading' | 'permission' | 'installing' | 'failed'
 
-function parseVersion(value: string) {
-  const parts = value.replace(/^v/i, '').split('.').map((part) => Number.parseInt(part, 10))
-  return parts.length === 3 && parts.every(Number.isInteger) ? parts : null
-}
+const androidUpdater = registerPlugin<{
+  install(options: { version: string; sha256: string }): Promise<{ needsPermission: boolean }>
+  openInstallSettings(): Promise<void>
+}>('AppUpdater')
 
-function isNewerVersion(candidate: string, current: string) {
-  const next = parseVersion(candidate)
-  const now = parseVersion(current)
-  if (!next || !now) return false
-  for (let index = 0; index < 3; index += 1) {
-    if (next[index] !== now[index]) return next[index] > now[index]
+declare global {
+  interface Window {
+    desktopUpdater?: { onStatus: (callback: (message: string) => void) => () => void }
   }
-  return false
-}
-
-// Web visitors always get the newest site, so only the native apps need an installer.
-function getUpdateAssetExtension() {
-  if (Capacitor.getPlatform() === 'android') return '.apk'
-  if (window.location.protocol === 'supremacy:') return '.exe'
-  return null
 }
 
 async function fetchAvailableUpdate(): Promise<AppUpdate | null> {
-  const extension = getUpdateAssetExtension()
-  if (!extension) return null
   const response = await fetch(RELEASES_API, { headers: { Accept: 'application/vnd.github+json' } })
-  if (!response.ok) return null
+  if (!response.ok) throw new Error(`Update check failed (${response.status}).`)
   const release = (await response.json()) as {
     tag_name?: string
-    assets?: { name: string; browser_download_url: string }[]
+    assets?: { name: string; digest?: string }[]
   }
-  if (!release.tag_name || !isNewerVersion(release.tag_name, __APP_VERSION__)) return null
-  const asset = release.assets?.find((item) => item.name.toLowerCase().endsWith(extension))
-  if (!asset || !asset.browser_download_url.startsWith('https://github.com/')) return null
-  return { version: release.tag_name.replace(/^v/i, ''), url: asset.browser_download_url }
+  return getAndroidUpdate(release, __APP_VERSION__)
 }
 
 type StrategyCategory = 'Economy' | 'Warfare' | 'Diplomacy' | 'Logistics'
@@ -477,6 +462,8 @@ function App() {
   const [commentsByStrategy, setCommentsByStrategy] = useState<Record<string, Comment[]>>({})
   const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({})
   const [appUpdate, setAppUpdate] = useState<AppUpdate | null>(null)
+  const [updateStatus, setUpdateStatus] = useState<UpdateStatus | null>(null)
+  const [desktopUpdateStatus, setDesktopUpdateStatus] = useState('')
   const [messagesOpen, setMessagesOpen] = useState(false)
   const [alliancesOpen, setAlliancesOpen] = useState(false)
   const [myAlliance, setMyAlliance] = useState<Alliance | null>(null)
@@ -670,24 +657,43 @@ function App() {
   }, [messagesOpen, user])
 
   useEffect(() => {
+    return window.desktopUpdater?.onStatus(setDesktopUpdateStatus)
+  }, [])
+
+  useEffect(() => {
+    if (Capacitor.getPlatform() !== 'android') return
     let cancelled = false
+    let checking = false
+    let attemptedVersion = ''
     const checkForUpdate = () => {
-      if (document.hidden) return
+      if (document.hidden || checking) return
+      checking = true
       fetchAvailableUpdate()
-        .then((update) => {
-          if (cancelled || !update) return
-          if (localStorage.getItem('supremacy.dismissedUpdate') === update.version) return
+        .then(async (update) => {
+          if (cancelled || !update || update.version === attemptedVersion) return
+          attemptedVersion = update.version
           setAppUpdate(update)
+          setUpdateStatus('downloading')
+          try {
+            const result = await androidUpdater.install({ version: update.version, sha256: update.sha256 })
+            if (!cancelled) setUpdateStatus(result.needsPermission ? 'permission' : 'installing')
+          } catch (requestError) {
+            console.error('Automatic Android update failed.', requestError)
+            if (!cancelled) setUpdateStatus('failed')
+          }
         })
-        .catch(() => undefined)
+        .catch((requestError: unknown) => console.error('Could not check for Android updates.', requestError))
+        .finally(() => { checking = false })
     }
     // Wait until the feed has had time to load before spending a request on the update check.
     const firstCheck = window.setTimeout(checkForUpdate, 8000)
     const timer = window.setInterval(checkForUpdate, UPDATE_CHECK_INTERVAL)
+    document.addEventListener('visibilitychange', checkForUpdate)
     return () => {
       cancelled = true
       window.clearTimeout(firstCheck)
       window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', checkForUpdate)
     }
   }, [])
 
@@ -921,6 +927,27 @@ function App() {
       setMessageMapPlan(null)
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : 'Could not sign out.')
+    }
+  }
+
+  const retryAndroidUpdate = async () => {
+    if (!appUpdate) return
+    setUpdateStatus('downloading')
+    try {
+      const result = await androidUpdater.install({ version: appUpdate.version, sha256: appUpdate.sha256 })
+      setUpdateStatus(result.needsPermission ? 'permission' : 'installing')
+    } catch (requestError) {
+      console.error('Could not install Android update.', requestError)
+      setUpdateStatus('failed')
+    }
+  }
+
+  const openInstallSettings = async () => {
+    try {
+      await androidUpdater.openInstallSettings()
+    } catch (requestError) {
+      console.error('Could not open Android installation settings.', requestError)
+      setError('Could not open Android installation settings. Allow installs for this app in Android settings.')
     }
   }
 
@@ -1360,21 +1387,24 @@ function App() {
         </nav>
       </header>
 
-      {appUpdate ? (
+      {desktopUpdateStatus ? (
         <div className="notice update-notice" role="status">
-          <span>Version {appUpdate.version} is available.</span>
+          <span>{desktopUpdateStatus}</span>
+          <a className="ghost-button" href="https://github.com/nox122342-blip/Supremacy-War-Room/releases/latest" target="_blank" rel="noopener noreferrer">Latest release</a>
+        </div>
+      ) : null}
+      {appUpdate && updateStatus ? (
+        <div className="notice update-notice" role="status">
+          <span>
+            {updateStatus === 'downloading' ? `Downloading version ${appUpdate.version}…` :
+              updateStatus === 'permission' ? 'Allow this app to install updates in Android settings, then return and select Install update.' :
+                updateStatus === 'installing' ? 'Confirm the update in Android. If you dismissed the installer, select Install update to try again.' :
+                  'Automatic update failed. Retry or download the update manually.'}
+          </span>
           <span className="update-notice-actions">
-            <a className="primary-button" href={appUpdate.url} target="_blank" rel="noopener noreferrer">Download update</a>
-            <button
-              type="button"
-              className="ghost-button"
-              onClick={() => {
-                localStorage.setItem('supremacy.dismissedUpdate', appUpdate.version)
-                setAppUpdate(null)
-              }}
-            >
-              Later
-            </button>
+            {updateStatus === 'permission' ? <button type="button" className="ghost-button" onClick={openInstallSettings}>Allow installs</button> : null}
+            {updateStatus !== 'downloading' ? <button type="button" className="primary-button" onClick={retryAndroidUpdate}>Install update</button> : null}
+            <a className="ghost-button" href={appUpdate.url} target="_blank" rel="noopener noreferrer">Download manually</a>
           </span>
         </div>
       ) : null}
