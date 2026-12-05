@@ -23,6 +23,16 @@ const allowedOrigins = new Set([
 ]);
 const categories = new Set(["Economy", "Warfare", "Diplomacy", "Logistics"]);
 const phases = new Set(["Early", "Mid", "Late"]);
+const markerTypes = new Set(["attack", "defend", "support", "friendly", "enemy", "hq"]);
+const mapStrategies = new Set([
+  "Assault", "Hold Position", "Reconnaissance", "Defend", "Support",
+  "Breakthrough", "Encirclement", "Airborne",
+]);
+const troopTypes = [
+  "Infantry", "Armored", "Mechanized", "Artillery", "Special Forces",
+  "Air Wing", "Naval Task Force",
+];
+const mapTroopTypes = new Set([...troopTypes, "Unassigned"]);
 const theatres = new Set([
   "north-america", "south-america", "europe", "middle-east", "africa",
   "asia-pacific", "global",
@@ -49,6 +59,21 @@ type StrategyRow = {
   created_at: string;
   author: string;
   comment_count: number;
+  map_plan_json: StrategicPlan | null;
+};
+type StrategicPlan = {
+  version: 1;
+  markers: {
+    name: string;
+    type: string;
+    x: number;
+    y: number;
+    manualPosition: boolean;
+    strategy: string;
+    troops: string;
+    units: Record<string, number>;
+    notes: string;
+  }[];
 };
 
 function json(data: unknown, status = 200, origin?: string, extraHeaders: HeadersInit = {}) {
@@ -78,6 +103,60 @@ function cleanText(value: unknown, maximum: number, field: string, minimum = 1) 
   return null;
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function validUnits(value: unknown): value is Record<string, number> {
+  if (!isRecord(value)) return false;
+  return troopTypes.every((troop) => {
+    const count = value[troop];
+    return typeof count === "number" && Number.isInteger(count) && count >= 0 && count <= 10000000;
+  });
+}
+
+function validateMapPlan(value: unknown): { plan: StrategicPlan | null; error: string | null } {
+  if (!isRecord(value) || value.version !== 1 || !Array.isArray(value.markers) ||
+    value.markers.length < 1 || value.markers.length > 50) {
+    return { plan: null, error: "Map plan must contain between 1 and 50 operations." };
+  }
+
+  const markers: StrategicPlan["markers"] = [];
+  const names = new Set<string>();
+  for (const rawMarker of value.markers) {
+    if (!isRecord(rawMarker) || typeof rawMarker.name !== "string" ||
+      cleanText(rawMarker.name, 80, "Operation name") ||
+      typeof rawMarker.type !== "string" || !markerTypes.has(rawMarker.type) ||
+      typeof rawMarker.x !== "number" || !Number.isFinite(rawMarker.x) || rawMarker.x < 0 || rawMarker.x > 2000 ||
+      typeof rawMarker.y !== "number" || !Number.isFinite(rawMarker.y) || rawMarker.y < 0 || rawMarker.y > 2000 ||
+      typeof rawMarker.manualPosition !== "boolean" ||
+      typeof rawMarker.strategy !== "string" || !mapStrategies.has(rawMarker.strategy) ||
+      typeof rawMarker.troops !== "string" || !mapTroopTypes.has(rawMarker.troops) ||
+      !validUnits(rawMarker.units) ||
+      typeof rawMarker.notes !== "string" || rawMarker.notes.length > 500) {
+      return { plan: null, error: "Map plan contains an invalid operation." };
+    }
+    const name = rawMarker.name.trim();
+    if (names.has(name.toLowerCase())) return { plan: null, error: "Map plan contains duplicate operations." };
+    names.add(name.toLowerCase());
+
+    const units: Record<string, number> = {};
+    for (const troop of troopTypes) units[troop] = rawMarker.units[troop];
+    markers.push({
+      name,
+      type: rawMarker.type,
+      x: rawMarker.x,
+      y: rawMarker.y,
+      manualPosition: rawMarker.manualPosition,
+      strategy: rawMarker.strategy,
+      troops: rawMarker.troops,
+      units,
+      notes: rawMarker.notes,
+    });
+  }
+  return { plan: { version: 1, markers }, error: null };
+}
+
 function serializeStrategy(row: StrategyRow) {
   return {
     id: row.id,
@@ -94,15 +173,16 @@ function serializeStrategy(row: StrategyRow) {
     rating: row.rating,
     shares: row.shares,
     commentCount: Number(row.comment_count ?? 0),
+    mapPlan: row.map_plan_json ?? null,
     createdAt: row.created_at,
   };
 }
 
 async function requestBody(request: Request) {
   const contentLength = Number(request.headers.get("content-length") || 0);
-  if (contentLength > 16 * 1024) return null;
+  if (contentLength > 256 * 1024) return null;
   const text = await request.text();
-  if (new TextEncoder().encode(text).byteLength > 16 * 1024) return null;
+  if (new TextEncoder().encode(text).byteLength > 256 * 1024) return null;
   if (!text) return {};
   try {
     const value: unknown = JSON.parse(text);
@@ -166,7 +246,7 @@ async function userByUsername(username: string) {
 
 async function strategy(id: string) {
   const { data, error } = await db.from("strategy_feed")
-    .select("id, user_id, title, faction, theatre, category, phase, summary, steps_json, tags_json, rating, shares, created_at, author, comment_count")
+    .select("id, user_id, title, faction, theatre, category, phase, summary, steps_json, tags_json, rating, shares, created_at, author, comment_count, map_plan_json")
     .eq("id", id)
     .maybeSingle();
   if (error) throw error;
@@ -303,9 +383,13 @@ async function handle(request: Request, origin?: string) {
     const body = await requestBody(request);
     if (!body) return json({ error: "Request body must be a JSON object." }, 400, origin);
     const { title, faction, theatre, category, phase, summary, steps, tags } = body;
+    const mapPlanResult = body.mapPlan == null
+      ? { plan: null, error: null }
+      : validateMapPlan(body.mapPlan);
     const validationError = cleanText(title, 100, "Title") ||
       cleanText(faction, 60, "Faction") ||
-      cleanText(summary, 1500, "Summary");
+      cleanText(summary, 1500, "Summary") ||
+      mapPlanResult.error;
     if (validationError) return json({ error: validationError }, 400, origin);
     if (!theatres.has(theatre as string) || !categories.has(category as string) || !phases.has(phase as string)) {
       return json({ error: "Choose a valid theatre, category, and phase." }, 400, origin);
@@ -331,6 +415,7 @@ async function handle(request: Request, origin?: string) {
       summary: (summary as string).trim(),
       steps_json: steps.map((step: string) => step.trim()),
       tags_json: tags.map((tag: string) => tag.trim().toLowerCase()),
+      map_plan_json: mapPlanResult.plan,
     }).select("id").single();
     if (error) throw error;
     const created = await strategy(data.id);
@@ -464,7 +549,7 @@ async function handle(request: Request, origin?: string) {
     if (!otherUser || otherUser.id === currentUser) return json({ error: "User not found." }, 404, origin);
 
     if (method === "GET") {
-      const { data, error } = await db.from("messages").select("id, sender_id, recipient_id, body, created_at")
+      const { data, error } = await db.from("messages").select("id, sender_id, recipient_id, body, created_at, map_plan_json")
         .or(`and(sender_id.eq.${currentUser},recipient_id.eq.${otherUser.id}),and(sender_id.eq.${otherUser.id},recipient_id.eq.${currentUser})`)
         .order("created_at", { ascending: true }).order("id", { ascending: true }).limit(200);
       if (error) throw error;
@@ -475,24 +560,28 @@ async function handle(request: Request, origin?: string) {
         user: publicUser(otherUser),
         messages: data.map((row) => ({
           id: row.id, senderId: row.sender_id, recipientId: row.recipient_id,
-          body: row.body, createdAt: row.created_at,
+          body: row.body, createdAt: row.created_at, mapPlan: row.map_plan_json,
         })),
       }, 200, origin);
     }
 
     const body = await requestBody(request);
     if (!body) return json({ error: "Request body must be a JSON object." }, 400, origin);
-    const validationError = cleanText(body.body, 2000, "Message");
+    const mapPlanResult = body.mapPlan == null
+      ? { plan: null, error: null }
+      : validateMapPlan(body.mapPlan);
+    const validationError = cleanText(body.body, 2000, "Message") || mapPlanResult.error;
     if (validationError) return json({ error: validationError }, 400, origin);
     const { data, error } = await db.from("messages").insert({
       id: crypto.randomUUID(), sender_id: currentUser, recipient_id: otherUser.id,
       body: (body.body as string).trim(),
-    }).select("id, sender_id, recipient_id, body, created_at").single();
+      map_plan_json: mapPlanResult.plan,
+    }).select("id, sender_id, recipient_id, body, created_at, map_plan_json").single();
     if (error) throw error;
     return json({
       message: {
         id: data.id, senderId: data.sender_id, recipientId: data.recipient_id,
-        body: data.body, createdAt: data.created_at,
+        body: data.body, createdAt: data.created_at, mapPlan: data.map_plan_json,
       },
     }, 201, origin);
   }

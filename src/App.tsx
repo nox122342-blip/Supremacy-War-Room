@@ -1,6 +1,6 @@
 import { type CSSProperties, type FormEvent, useEffect, useMemo, useRef, useState } from 'react'
 import { Capacitor } from '@capacitor/core'
-import StrategicMap from './StrategicMap'
+import StrategicMap, { type StrategicPlan } from './StrategicMap'
 import './App.css'
 
 declare const __APP_VERSION__: string
@@ -78,6 +78,7 @@ type Strategy = {
   summary: string
   steps: string[]
   tags: string[]
+  mapPlan?: StrategicPlan | null
   rating: number
   shares: number
   commentCount: number
@@ -99,6 +100,7 @@ type Message = {
   recipientId: string
   body: string
   createdAt: string
+  mapPlan?: StrategicPlan | null
 }
 
 type Alliance = {
@@ -468,6 +470,7 @@ function App() {
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login')
   const [authForm, setAuthForm] = useState({ username: '', password: '' })
   const [formData, setFormData] = useState(emptyForm)
+  const [mapPlanDraft, setMapPlanDraft] = useState<StrategicPlan | null>(null)
   const [error, setError] = useState('')
   const [authBusy, setAuthBusy] = useState(false)
   const [commentsOpen, setCommentsOpen] = useState<string[]>([])
@@ -485,10 +488,12 @@ function App() {
   const [activeConversation, setActiveConversation] = useState<User | null>(null)
   const [conversationMessages, setConversationMessages] = useState<Message[]>([])
   const [messageDraft, setMessageDraft] = useState('')
+  const [messageMapPlan, setMessageMapPlan] = useState<StrategicPlan | null>(null)
   const [userQuery, setUserQuery] = useState('')
   const [userResults, setUserResults] = useState<User[]>([])
   const [menuOpen, setMenuOpen] = useState(false)
   const [mapViewOpen, setMapViewOpen] = useState(false)
+  const [mapPlanToOpen, setMapPlanToOpen] = useState<StrategicPlan | null>(null)
   const [serverDraft, setServerDraft] = useState(() => localStorage.getItem('supremacy.apiUrl') || defaultApiBaseUrl)
   const [configuredServer, setConfiguredServer] = useState(() => localStorage.getItem('supremacy.apiUrl') || '')
   const feedRequestVersion = useRef(0)
@@ -913,6 +918,7 @@ function App() {
       setMessagesOpen(false)
       setActiveConversation(null)
       setConversationMessages([])
+      setMessageMapPlan(null)
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : 'Could not sign out.')
     }
@@ -934,6 +940,7 @@ function App() {
         summary: formData.summary.trim(),
         steps: formData.steps.split('\n').map((step) => step.trim()).filter(Boolean),
         tags: formData.tags.split(',').map((tag) => tag.trim()).filter(Boolean),
+        mapPlan: mapPlanDraft,
         rating: 0,
         shares: 0,
         commentCount: 0,
@@ -946,6 +953,7 @@ function App() {
       persistOfflineStrategies(nextStrategies)
       setStrategies(nextStrategies)
       setFormData(emptyForm)
+      setMapPlanDraft(null)
       setEditingStrategyId(null)
       setComposerOpen(false)
       return
@@ -962,10 +970,12 @@ function App() {
           summary: formData.summary,
           steps: formData.steps.split('\n').map((step) => step.trim()).filter(Boolean),
           tags: formData.tags.split(',').map((tag) => tag.trim()).filter(Boolean),
+          mapPlan: mapPlanDraft,
         }),
       })
       setStrategies((current) => [strategy, ...current])
       setFormData(emptyForm)
+      setMapPlanDraft(null)
       setComposerOpen(false)
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : 'Could not publish the strategy.')
@@ -974,6 +984,7 @@ function App() {
 
   const editLocalStrategy = (strategy: Strategy) => {
     setEditingStrategyId(strategy.id)
+    setMapPlanDraft(strategy.mapPlan ?? null)
     setFormData({
       title: strategy.title,
       faction: strategy.faction,
@@ -1064,6 +1075,86 @@ function App() {
     }
   }
 
+  const publishMapPlan = (plan: StrategicPlan) => {
+    if (plan.markers.length > 50) {
+      setError('Map plans can contain at most 50 operations. Remove some operations before publishing.')
+      return
+    }
+    if (!user && !offlineMode) {
+      setMapViewOpen(false)
+      setAuthMode('login')
+      setAuthOpen(true)
+      setError('Sign in to publish this map plan.')
+      return
+    }
+
+    const markerSteps = plan.markers.slice(0, 8).map((marker) => {
+      const units = Object.entries(marker.units)
+        .filter(([, count]) => count > 0)
+        .map(([unit, count]) => `${count} ${unit}`)
+        .join(', ') || marker.troops
+      const notes = marker.notes.replace(/\s+/g, ' ').trim()
+      const detail = `${marker.name}: ${marker.type.toUpperCase()} — ${marker.strategy}; ${units}${notes ? `; ${notes}` : ''}`
+      return detail.length <= 300 ? detail : `${detail.slice(0, 297)}...`
+    })
+    if (plan.markers.length > 8) markerSteps[7] = 'Open the attached strategic map for the remaining operations.'
+
+    setError('')
+    setEditingStrategyId(null)
+    setMapPlanDraft(plan)
+    setFormData({
+      ...emptyForm,
+      title: `${plan.markers[0].name} operation plan`,
+      faction: user?.username ?? '',
+      theatre: 'global',
+      category: 'Warfare',
+      summary: `Strategic map plan with ${plan.markers.length} operations from ${plan.markers[0].name} to ${plan.markers[plan.markers.length - 1].name}. Open the attached map to inspect the full route, forces, and field notes.`,
+      tags: 'strategic-map, operation-plan',
+      steps: markerSteps.join('\n'),
+    })
+    setComposerOpen(true)
+    setMapViewOpen(false)
+  }
+
+  const shareMapPlan = (plan: StrategicPlan) => {
+    if (plan.markers.length > 50) {
+      setError('Map plans can contain at most 50 operations. Remove some operations before sharing.')
+      return
+    }
+    if (offlineMode) {
+      setError('Private messages require a connection. Your map is still available on this device.')
+      return
+    }
+    if (!user) {
+      setMapViewOpen(false)
+      setAuthMode('login')
+      setAuthOpen(true)
+      setError('Sign in to share this map plan in a private message.')
+      return
+    }
+
+    if ((messageDraft.trim() || messageMapPlan) && !window.confirm('Replace your current message draft with this map plan?')) {
+      return
+    }
+
+    setError('')
+    setMessageDraft(`Strategic map plan: ${plan.markers[0].name} to ${plan.markers[plan.markers.length - 1].name} (${plan.markers.length} operations).`)
+    setMessageMapPlan(plan)
+    setUserQuery('')
+    setUserResults([])
+    setActiveConversation(null)
+    setConversationMessages([])
+    setMessagesOpen(true)
+    setMapViewOpen(false)
+  }
+
+  const openStrategyMap = (plan: StrategicPlan) => {
+    if (mapPlanToOpen?.markers.length && JSON.stringify(mapPlanToOpen) !== JSON.stringify(plan) &&
+      !window.confirm('Replace the current map plan? Publish or share it first to keep it.')) return
+    setMapPlanToOpen(plan)
+    setMapViewOpen(true)
+  }
+
   const openConversation = async (recipient: User) => {
     setError('')
     setConversationMessages([])
@@ -1087,10 +1178,11 @@ function App() {
     try {
       const { message } = await api<{ message: Message }>(`/messages/${activeConversation.id}`, {
         method: 'POST',
-        body: JSON.stringify({ body: messageDraft }),
+        body: JSON.stringify({ body: messageDraft, mapPlan: messageMapPlan }),
       })
       setConversationMessages((current) => [...current, message])
       setMessageDraft('')
+      setMessageMapPlan(null)
       const { conversations: nextConversations } = await api<{ conversations: Conversation[] }>('/messages')
       setConversations(nextConversations)
     } catch (requestError) {
@@ -1149,7 +1241,7 @@ function App() {
             </button>
           ) : null}
           {user || offlineMode ? (
-            <button className="primary-button" type="button" onClick={() => { setEditingStrategyId(null); setFormData(emptyForm); setComposerOpen(true) }}>
+            <button className="primary-button" type="button" onClick={() => { setEditingStrategyId(null); setMapPlanDraft(null); setFormData(emptyForm); setComposerOpen(true) }}>
               {offlineMode ? 'New strategy' : 'Share strategy'}
             </button>
           ) : null}
@@ -1348,7 +1440,15 @@ function App() {
         </section>
       ) : null}
 
-      {mapViewOpen ? <StrategicMap onClose={() => setMapViewOpen(false)} /> : null}
+      {mapViewOpen ? (
+        <StrategicMap
+          initialPlan={mapPlanToOpen}
+          onClose={() => setMapViewOpen(false)}
+          onPublishPlan={publishMapPlan}
+          onSharePlan={shareMapPlan}
+          onPlanChange={setMapPlanToOpen}
+        />
+      ) : null}
 
       <div className="content-grid" hidden={mapViewOpen}>
         <main className="main-panel">
@@ -1600,6 +1700,7 @@ function App() {
                 const isFavorite = favorites.includes(strategy.id)
                 const isOpen = commentsOpen.includes(strategy.id)
                 const comments = commentsByStrategy[strategy.id] || []
+                const mapPlan = strategy.mapPlan
                 return (
                   <article key={strategy.id} className="strategy-card panel">
                     <div className="card-header">
@@ -1613,6 +1714,9 @@ function App() {
                       <div className="strategy-card-actions">
                         {strategy.isLocal ? (
                           <button type="button" className="ghost-button" onClick={() => editLocalStrategy(strategy)}>Edit</button>
+                        ) : null}
+                        {mapPlan ? (
+                          <button type="button" className="ghost-button" onClick={() => openStrategyMap(mapPlan)}>Open map</button>
                         ) : null}
                         {user && !offlineMode && !strategy.isLocal && strategy.userId === user.id ? (
                           <button type="button" className="ghost-button" onClick={() => deleteStrategy(strategy.id)}>Delete</button>
@@ -1772,15 +1876,25 @@ function App() {
                 <div className="active-chat">
                   <h4>Chat with {activeConversation.username}</h4>
                   <div className="message-thread" aria-live="polite">
-                    {conversationMessages.map((message) => (
-                      <div key={message.id} className={message.senderId === user.id ? 'message-bubble own-message' : 'message-bubble'}>
-                        <p>{message.body}</p>
-                        <time dateTime={message.createdAt}>{formatDate(message.createdAt)}</time>
-                      </div>
-                    ))}
+                    {conversationMessages.map((message) => {
+                      const plan = message.mapPlan
+                      return (
+                        <div key={message.id} className={message.senderId === user.id ? 'message-bubble own-message' : 'message-bubble'}>
+                          <p>{message.body}</p>
+                          {plan ? <button type="button" className="ghost-button" onClick={() => openStrategyMap(plan)}>Open map plan</button> : null}
+                          <time dateTime={message.createdAt}>{formatDate(message.createdAt)}</time>
+                        </div>
+                      )
+                    })}
                     {!conversationMessages.length ? <p className="muted-copy">Send a message to open the conversation.</p> : null}
                   </div>
                   <form className="message-form" onSubmit={submitMessage}>
+                    {messageMapPlan ? (
+                      <p className="muted-copy">
+                        Map plan attached ({messageMapPlan.markers.length} operations).{' '}
+                        <button type="button" className="text-button" onClick={() => setMessageMapPlan(null)}>Remove attachment</button>
+                      </p>
+                    ) : null}
                     <textarea required maxLength={2000} rows={2} value={messageDraft} onChange={(event) => setMessageDraft(event.target.value)} placeholder="Write a private message…" />
                     <button className="primary-button wide-button" type="submit">Send message</button>
                   </form>
@@ -1793,9 +1907,10 @@ function App() {
             <form className="panel composer-form" onSubmit={handleSubmit}>
               <div className="panel-header">
                 <h3>{editingStrategyId ? 'Edit saved strategy' : offlineMode ? 'New offline strategy' : 'Share a strategy'}</h3>
-                <button type="button" className="close-button" aria-label="Close form" onClick={() => { setComposerOpen(false); setEditingStrategyId(null); setFormData(emptyForm) }}>✕</button>
+                <button type="button" className="close-button" aria-label="Close form" onClick={() => { setComposerOpen(false); setEditingStrategyId(null); setMapPlanDraft(null); setFormData(emptyForm) }}>✕</button>
               </div>
               {offlineMode ? <p className="muted-copy">This plan stays private on this device and won’t be posted to the shared feed.</p> : null}
+              {mapPlanDraft ? <p className="muted-copy">The full strategic map, route, forces, and notes will be saved with this strategy.</p> : null}
               <label><span>Title</span><input required maxLength={100} value={formData.title} onChange={(event) => setFormData((current) => ({ ...current, title: event.target.value }))} placeholder="Example: Missile corridor defense" /></label>
               <div className="split-fields">
                 <label><span>Faction</span><input maxLength={60} value={formData.faction} onChange={(event) => setFormData((current) => ({ ...current, faction: event.target.value }))} placeholder="Alliance name" /></label>

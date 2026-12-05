@@ -1,7 +1,7 @@
 import session from 'express-session'
 
 const userColumns = 'id, username, created_at, password_hash, is_demo'
-const strategyColumns = 'id, user_id, title, faction, theatre, category, phase, summary, steps_json, tags_json, rating, shares, created_at, author, comment_count'
+const strategyColumns = 'id, user_id, title, faction, theatre, category, phase, summary, steps_json, tags_json, rating, shares, created_at, author, comment_count, map_plan_json'
 
 function mapUser(row) {
   if (!row) return null
@@ -27,6 +27,7 @@ function mapStrategy(row) {
     summary: row.summary,
     stepsJson: row.steps_json,
     tagsJson: row.tags_json,
+    mapPlan: row.map_plan_json,
     rating: row.rating,
     shares: row.shares,
     createdAt: row.created_at,
@@ -55,6 +56,7 @@ function mapMessage(row) {
     senderId: row.sender_id,
     recipientId: row.recipient_id,
     body: row.body,
+    mapPlan: row.map_plan_json,
     createdAt: row.created_at,
   }
 }
@@ -140,6 +142,7 @@ export function createSupabaseStore(client) {
         summary: row.summary,
         steps_json: row.steps,
         tags_json: row.tags,
+        map_plan_json: row.mapPlan,
       })
       if (error) throw error
       return this.getStrategy(row.id)
@@ -280,7 +283,7 @@ export function createSupabaseStore(client) {
 
     async listMessages(currentUserId, otherUserId) {
       const { data, error } = await client.from('messages')
-        .select('id, sender_id, recipient_id, body, created_at')
+        .select('id, sender_id, recipient_id, body, created_at, map_plan_json')
         .or(`and(sender_id.eq.${currentUserId},recipient_id.eq.${otherUserId}),and(sender_id.eq.${otherUserId},recipient_id.eq.${currentUserId})`)
         .order('created_at', { ascending: true })
         .order('id', { ascending: true })
@@ -298,10 +301,10 @@ export function createSupabaseStore(client) {
       if (error) throw error
     },
 
-    async createMessage({ id, senderId, recipientId, body }) {
+    async createMessage({ id, senderId, recipientId, body, mapPlan }) {
       const { data, error } = await client.from('messages')
-        .insert({ id, sender_id: senderId, recipient_id: recipientId, body })
-        .select('id, sender_id, recipient_id, body, created_at')
+        .insert({ id, sender_id: senderId, recipient_id: recipientId, body, map_plan_json: mapPlan })
+        .select('id, sender_id, recipient_id, body, created_at, map_plan_json')
         .single()
       if (error) throw error
       return mapMessage(data)

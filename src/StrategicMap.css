@@ -147,7 +147,7 @@
   min-width: 0;
   padding: 0;
   margin: 0;
-  background: linear-gradient(180deg, #0a9edb, #087fb9);
+  background: #182c30;
   overflow: hidden;
 }
 
@@ -163,12 +163,9 @@
 
 .sm-map-viewport {
   position: absolute;
-  inset: 14px;
-  border-radius: 16px;
+  inset: 0;
   overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.46);
-  background: #0a9edb;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2), 0 28px 65px rgba(0, 0, 0, 0.28);
+  background: #233d40;
   cursor: grab;
   touch-action: none;
 }
@@ -182,9 +179,8 @@
   width: 1540px;
   height: 1000px;
   transform-origin: center center;
-  border-radius: 16px;
   overflow: hidden;
-  background: #0a9edb;
+  background: #304d50;
   user-select: none;
 }
 
@@ -197,9 +193,16 @@
   display: block;
   object-fit: fill;
   pointer-events: none;
-  filter: invert(1);
-  mix-blend-mode: screen;
-  opacity: 0.96;
+  filter: invert(1) sepia(0.4) saturate(0.65) brightness(0.65);
+}
+
+.sm-province-map {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
 }
 
 .sm-map-surface::before {
@@ -207,11 +210,11 @@
   position: absolute;
   inset: 0;
   background:
-    linear-gradient(rgba(255, 255, 255, 0.11) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 255, 255, 0.11) 1px, transparent 1px),
-    radial-gradient(ellipse at 50% 35%, rgba(255, 255, 255, 0.12), transparent 56%);
-  background-size: 112px 112px, 154px 154px, auto;
-  opacity: 0.42;
+    linear-gradient(rgba(211, 224, 207, 0.1) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(211, 224, 207, 0.1) 1px, transparent 1px);
+  background-size: 125px 125px;
+  z-index: 1;
+  opacity: 0.45;
   pointer-events: none;
 }
 
@@ -219,80 +222,71 @@
   content: "";
   position: absolute;
   inset: 0;
-  background: radial-gradient(circle at center, transparent 68%, rgba(0, 55, 95, 0.16) 100%);
+  background: radial-gradient(circle at center, transparent 55%, rgba(9, 21, 22, 0.2) 100%);
   pointer-events: none;
 }
 
 .sm-geo-label {
   position: absolute;
   z-index: 1;
-  color: rgba(9, 77, 108, 0.62);
+  color: rgba(205, 221, 211, 0.6);
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.28em;
   text-transform: uppercase;
   white-space: nowrap;
   pointer-events: none;
-  text-shadow: 0 1px 2px rgba(255, 255, 255, 0.52);
+  text-shadow: 0 1px 3px #1a3033;
 }
+
+.sm-map-caption {
+  position: absolute;
+  z-index: 35;
+  top: 16px;
+  left: 16px;
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  background: rgba(12, 24, 26, 0.88);
+  border-left: 3px solid var(--accent);
+  color: #f0efe2;
+  pointer-events: none;
+  text-transform: uppercase;
+}
+
+.sm-map-caption strong { font-size: 11px; letter-spacing: 0.12em; }
+.sm-map-caption span { color: #b6c1b6; font-size: 9px; letter-spacing: 0.06em; }
+
+.sm-map-tools {
+  position: absolute;
+  z-index: 35;
+  right: 16px;
+  bottom: 16px;
+  display: flex;
+  gap: 4px;
+}
+
+.sm-map-tools button {
+  min-width: 38px;
+  min-height: 38px;
+  padding: 0 10px;
+  border: 1px solid #6f8175;
+  border-radius: 3px;
+  background: rgba(15, 29, 30, 0.94);
+  color: #f0efe2;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.sm-map-tools button:hover { border-color: var(--accent-soft); color: var(--accent-soft); }
+.sm-map-tools button:focus-visible { outline: 2px solid var(--accent-soft); outline-offset: 2px; }
 
 .sm-geo-label.sm-atlantic { left: 540px; top: 300px; transform: rotate(-12deg); }
 .sm-geo-label.sm-pacific { left: 92px; top: 500px; transform: rotate(-12deg); }
 .sm-geo-label.sm-indian { left: 990px; top: 500px; transform: rotate(-8deg); }
 .sm-geo-label.sm-arctic { left: 610px; top: 38px; font-size: 9px; letter-spacing: 0.42em; }
-
-.sm-map-compass {
-  position: absolute;
-  right: 24px;
-  bottom: 22px;
-  z-index: 30;
-  width: 48px;
-  height: 48px;
-  display: grid;
-  place-items: center;
-  border: 1px solid rgba(149, 214, 255, 0.24);
-  border-radius: 50%;
-  background: rgba(7, 17, 23, 0.7);
-  color: var(--accent-soft);
-  font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  text-shadow: 0 0 8px rgba(247, 213, 128, 0.65);
-  pointer-events: none;
-}
-
-.sm-map-compass::before,
-.sm-map-compass::after {
-  content: "";
-  position: absolute;
-  background: rgba(149, 214, 255, 0.4);
-}
-
-.sm-map-compass::before { width: 1px; height: 34px; }
-.sm-map-compass::after { width: 34px; height: 1px; }
-
-.sm-map-scale {
-  position: absolute;
-  left: 24px;
-  bottom: 24px;
-  z-index: 30;
-  color: rgba(234, 245, 255, 0.62);
-  font-size: 9px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  pointer-events: none;
-}
-
-.sm-map-scale::before {
-  content: "";
-  display: block;
-  width: 100px;
-  height: 5px;
-  margin-bottom: 6px;
-  border-top: 1px solid rgba(234, 245, 255, 0.62);
-  border-left: 1px solid rgba(234, 245, 255, 0.62);
-  border-right: 1px solid rgba(234, 245, 255, 0.62);
-}
 
 .sm-hex {
   position: absolute;
@@ -305,8 +299,8 @@
 }
 
 .sm-hex:hover {
-  transform: translateY(-4px);
-  box-shadow: 0 0 16px rgba(255, 255, 255, 0.7);
+  z-index: 3;
+  filter: brightness(1.35);
 }
 
 .sm-hex:focus-visible {
@@ -322,9 +316,9 @@
   left: 50%;
   top: 50%;
   transform: translate(-50%, -50%);
-  background: #fff;
-  border: 3px solid #e34c3c;
-  box-shadow: 0 1px 4px rgba(0, 45, 72, 0.54);
+  background: #e7e5cd;
+  border: 3px solid #b36151;
+  box-shadow: 0 0 0 2px rgba(24, 36, 31, 0.75), 0 2px 6px rgba(0, 0, 0, 0.55);
 }
 
 .sm-hex .sm-label {
@@ -332,10 +326,11 @@
   left: 50%;
   bottom: -1px;
   transform: translateX(-50%);
-  font-size: 8px;
+  font-size: 10px;
+  font-weight: 700;
   letter-spacing: 0.04em;
-  color: rgba(20, 57, 73, 0.86);
-  text-shadow: 0 1px 2px rgba(255, 255, 255, 0.76);
+  color: #f1f0da;
+  text-shadow: 0 1px 3px #182720, 0 0 4px #182720;
   white-space: nowrap;
 }
 
@@ -345,7 +340,7 @@
 
 .sm-hex.sm-selected {
   transform: scale(1.1);
-  box-shadow: 0 0 0 3px rgba(255, 214, 112, 0.72), 0 0 18px rgba(255, 255, 255, 0.74);
+  z-index: 4;
   animation: sm-pulse 1.8s ease-in-out infinite alternate;
 }
 
@@ -357,25 +352,6 @@
 .sm-hex.sm-selected .sm-dot {
   border-color: #f2b632;
   box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.9), 0 0 14px rgba(255, 214, 112, 0.9);
-}
-
-.sm-connection {
-  position: absolute;
-  height: 2px;
-  transform-origin: left center;
-  pointer-events: none;
-}
-
-.sm-connection.sm-red {
-  background: linear-gradient(90deg, rgba(255, 120, 98, 0.12), rgba(255, 120, 98, 0.9), rgba(255, 120, 98, 0.12));
-  box-shadow: 0 0 10px rgba(255, 120, 98, 0.12);
-  opacity: 0.24;
-}
-
-.sm-connection.sm-blue {
-  background: linear-gradient(90deg, rgba(149, 214, 255, 0.12), rgba(120, 206, 255, 0.95), rgba(149, 214, 255, 0.12));
-  box-shadow: 0 0 10px rgba(120, 206, 255, 0.12);
-  opacity: 0.2;
 }
 
 .sm-route-layer,
@@ -454,41 +430,6 @@
 .sm-marker.sm-hq { color: var(--gold-soft); }
 .sm-marker.sm-friendly { color: #43a7ff; }
 .sm-marker.sm-enemy { color: #e34c3c; }
-
-.sm-hud {
-  position: absolute;
-  inset: 18px 20px auto 20px;
-  z-index: 30;
-  display: flex;
-  justify-content: space-between;
-  pointer-events: none;
-}
-
-.sm-panel-badge {
-  padding: 10px 14px;
-  background: rgba(8, 18, 23, 0.5);
-  border: 1px solid rgba(149, 214, 255, 0.15);
-  border-radius: 12px;
-  font-size: 11px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--text-soft);
-  backdrop-filter: blur(12px);
-}
-
-.sm-panel-badge strong {
-  color: var(--text);
-  font-size: 16px;
-  letter-spacing: 0.08em;
-}
-
-.sm-panel-badge .sm-value {
-  display: inline-block;
-  margin-left: 8px;
-  color: var(--accent-soft);
-  font-weight: 700;
-  letter-spacing: 0.08em;
-}
 
 .sm-sidebar {
   display: block;
@@ -819,6 +760,31 @@
   font-weight: 700;
   letter-spacing: 0.1em;
   text-transform: uppercase;
+}
+
+.sm-plan-actions {
+  display: grid;
+  gap: 7px;
+  margin: 12px 0 14px;
+}
+
+.sm-plan-share {
+  border: 1px solid rgba(149, 214, 255, 0.24);
+  border-radius: 7px;
+  padding: 8px;
+  background: rgba(149, 214, 255, 0.06);
+  color: var(--text);
+  cursor: pointer;
+  font: inherit;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.sm-plan-actions button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
 }
 
 .sm-editor-empty {

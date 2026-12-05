@@ -8,6 +8,10 @@ import { createSupabaseStore, SupabaseSessionStore } from './supabase-store.mjs'
 const categories = new Set(['Economy', 'Warfare', 'Diplomacy', 'Logistics'])
 const phases = new Set(['Early', 'Mid', 'Late'])
 const theatres = new Set(['north-america', 'south-america', 'europe', 'middle-east', 'africa', 'asia-pacific', 'global'])
+const markerTypes = new Set(['attack', 'defend', 'support', 'friendly', 'enemy', 'hq'])
+const mapStrategies = new Set(['Assault', 'Hold Position', 'Reconnaissance', 'Defend', 'Support', 'Breakthrough', 'Encirclement', 'Airborne'])
+const troopTypes = ['Infantry', 'Armored', 'Mechanized', 'Artillery', 'Special Forces', 'Air Wing', 'Naval Task Force']
+const mapTroopTypes = new Set([...troopTypes, 'Unassigned'])
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
 function cleanText(value, maximum, field, minimum = 1) {
@@ -19,6 +23,47 @@ function cleanText(value, maximum, field, minimum = 1) {
 
 function publicUser(user) {
   return { id: user.id, username: user.username, createdAt: user.createdAt }
+}
+
+function validateMapPlan(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value) || value.version !== 1 ||
+    !Array.isArray(value.markers) || value.markers.length < 1 || value.markers.length > 50) {
+    return { error: 'Map plan must contain between 1 and 50 operations.' }
+  }
+
+  const markers = []
+  const names = new Set()
+  for (const marker of value.markers) {
+    if (!marker || typeof marker !== 'object' || Array.isArray(marker) ||
+      cleanText(marker.name, 80, 'Operation name') ||
+      !markerTypes.has(marker.type) ||
+      !Number.isFinite(marker.x) || marker.x < 0 || marker.x > 2000 ||
+      !Number.isFinite(marker.y) || marker.y < 0 || marker.y > 2000 ||
+      typeof marker.manualPosition !== 'boolean' ||
+      !mapStrategies.has(marker.strategy) ||
+      !mapTroopTypes.has(marker.troops) ||
+      !marker.units || typeof marker.units !== 'object' || Array.isArray(marker.units) ||
+      troopTypes.some((troop) => !Number.isInteger(marker.units[troop]) || marker.units[troop] < 0 || marker.units[troop] > 10000000) ||
+      typeof marker.notes !== 'string' || marker.notes.length > 500) {
+      return { error: 'Map plan contains an invalid operation.' }
+    }
+    const name = marker.name.trim()
+    if (names.has(name.toLowerCase())) return { error: 'Map plan contains duplicate operations.' }
+    names.add(name.toLowerCase())
+
+    markers.push({
+      name,
+      type: marker.type,
+      x: marker.x,
+      y: marker.y,
+      manualPosition: marker.manualPosition,
+      strategy: marker.strategy,
+      troops: marker.troops,
+      units: Object.fromEntries(troopTypes.map((troop) => [troop, marker.units[troop]])),
+      notes: marker.notes,
+    })
+  }
+  return { plan: { version: 1, markers } }
 }
 
 function serializeStrategy(row) {
@@ -34,6 +79,7 @@ function serializeStrategy(row) {
     summary: row.summary,
     steps: Array.isArray(row.stepsJson) ? row.stepsJson : JSON.parse(row.stepsJson),
     tags: Array.isArray(row.tagsJson) ? row.tagsJson : JSON.parse(row.tagsJson),
+    mapPlan: row.mapPlan ?? null,
     rating: row.rating,
     shares: row.shares,
     commentCount: row.commentCount,
@@ -96,7 +142,7 @@ export function createApi({ client = getSupabaseClient() } = {}) {
 
   app.disable('x-powered-by')
   if (process.env.NODE_ENV === 'production') app.set('trust proxy', 1)
-  app.use(express.json({ limit: '16kb' }))
+  app.use(express.json({ limit: '256kb' }))
 
   const allowedOrigins = new Set([
     'http://localhost:5173',
@@ -273,10 +319,12 @@ export function createApi({ client = getSupabaseClient() } = {}) {
   app.post('/api/strategies', requireAuth, async (req, res, next) => {
     try {
       const { title, faction, theatre, category, phase, summary, steps, tags } = req.body
+      const mapPlanResult = req.body.mapPlan == null ? { plan: null } : validateMapPlan(req.body.mapPlan)
       const validationError =
         cleanText(title, 100, 'Title') ||
         cleanText(faction, 60, 'Faction') ||
-        cleanText(summary, 1500, 'Summary')
+        cleanText(summary, 1500, 'Summary') ||
+        mapPlanResult.error
       if (validationError) {
         res.status(400).json({ error: validationError })
         return
@@ -304,6 +352,7 @@ export function createApi({ client = getSupabaseClient() } = {}) {
         summary: summary.trim(),
         steps: steps.map((step) => step.trim()),
         tags: tags.map((tag) => tag.trim().toLowerCase()),
+        mapPlan: mapPlanResult.plan,
       })
       res.status(201).json({ strategy: serializeStrategy(strategy) })
     } catch (error) {
@@ -480,7 +529,8 @@ export function createApi({ client = getSupabaseClient() } = {}) {
         res.status(404).json({ error: 'User not found.' })
         return
       }
-      const validationError = cleanText(req.body.body, 2000, 'Message')
+      const mapPlanResult = req.body.mapPlan == null ? { plan: null } : validateMapPlan(req.body.mapPlan)
+      const validationError = cleanText(req.body.body, 2000, 'Message') || mapPlanResult.error
       if (validationError) {
         res.status(400).json({ error: validationError })
         return
@@ -490,6 +540,7 @@ export function createApi({ client = getSupabaseClient() } = {}) {
         senderId: req.session.userId,
         recipientId: recipient.id,
         body: req.body.body.trim(),
+        mapPlan: mapPlanResult.plan,
       })
       res.status(201).json({ message })
     } catch (error) {

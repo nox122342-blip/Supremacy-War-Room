@@ -1,10 +1,11 @@
 import { type CSSProperties, type PointerEvent as ReactPointerEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  HEX_HEIGHT, HEX_WIDTH, MAP_HEIGHT, MAP_WIDTH, SOURCE_MAP_HEIGHT, SOURCE_MAP_WIDTH,
-  connections, countries, modes, pathAliases, projectCountry, routeColors, strategyOptions, themeTokens, troopOptions,
-  type HexPosition, type Mode, type MarkerType, type Strategy, type ThemeName, type Troop,
+  HEX_HEIGHT, HEX_WIDTH, MAP_HEIGHT, MAP_WIDTH,
+  countries, modes, projectCountry, routeColors, strategyOptions, themeTokens, troopOptions,
+  type Mode, type MarkerType, type Strategy, type ThemeName, type Troop,
 } from './strategicMapData'
 import worldMapUrl from './assets/world-map.svg'
+import provinceMapUrl from './assets/province-map.svg'
 import './StrategicMap.css'
 
 type TopTab = 'global' | 'intel' | 'orders'
@@ -19,6 +20,11 @@ type PlannerMarker = {
   troops: Troop | 'Unassigned'
   units: Record<Troop, number>
   notes: string
+}
+
+export type StrategicPlan = {
+  version: 1
+  markers: PlannerMarker[]
 }
 
 type World = { x: number; y: number; scale: number }
@@ -100,23 +106,36 @@ function OperationEditor({ marker, onSave }: { marker: PlannerMarker; onSave: (c
             <input
               type="number"
               min={0}
+              max={10000000}
               step={1}
               inputMode="numeric"
               aria-label={`${troop} quantity`}
               value={units[troop]}
-              onChange={(event) => setUnits((current) => ({ ...current, [troop]: Math.max(0, Number(event.target.value) || 0) }))}
+              onChange={(event) => setUnits((current) => ({ ...current, [troop]: Math.min(10000000, Math.max(0, Math.floor(Number(event.target.value) || 0))) }))}
             />
           </div>
         ))}
       </div>
       <label className="sm-editor-label" htmlFor="sm-operation-notes">Field notes</label>
-      <textarea id="sm-operation-notes" value={notes} placeholder="Objectives, timing, supply concerns..." onChange={(event) => setNotes(event.target.value)} />
+      <textarea id="sm-operation-notes" maxLength={500} value={notes} placeholder="Objectives, timing, supply concerns..." onChange={(event) => setNotes(event.target.value)} />
       <button className="sm-editor-save" type="button" onClick={() => onSave({ strategy, units, notes })}>Save Operation</button>
     </>
   )
 }
 
-export default function StrategicMap({ onClose }: { onClose: () => void }) {
+export default function StrategicMap({
+  onClose,
+  onPublishPlan,
+  onSharePlan,
+  onPlanChange,
+  initialPlan,
+}: {
+  onClose: () => void
+  onPublishPlan: (plan: StrategicPlan) => void
+  onSharePlan: (plan: StrategicPlan) => void
+  onPlanChange: (plan: StrategicPlan) => void
+  initialPlan?: StrategicPlan | null
+}) {
   const viewportRef = useRef<HTMLDivElement>(null)
   const surfaceRef = useRef<HTMLDivElement>(null)
   const frontlineRef = useRef<HTMLDivElement>(null)
@@ -127,22 +146,49 @@ export default function StrategicMap({ onClose }: { onClose: () => void }) {
   const [topTab, setTopTab] = useState<TopTab>('global')
   const [mode, setMode] = useState<Mode>('select')
   const [selectedCountry, setSelectedCountry] = useState('Canada')
-  const [markers, setMarkers] = useState<PlannerMarker[]>([])
-  const [selectedMarkerName, setSelectedMarkerName] = useState<string | null>(null)
+  const [markers, setMarkers] = useState<PlannerMarker[]>(() => initialPlan?.markers.map((marker) => ({ ...marker, units: { ...marker.units } })) ?? [])
+  const [selectedMarkerName, setSelectedMarkerName] = useState<string | null>(() => initialPlan?.markers[0]?.name ?? null)
   const [world, setWorld] = useState<World>({ x: 0, y: 0, scale: 1 })
   const [dragging, setDragging] = useState(false)
-  const [alignedPositions, setAlignedPositions] = useState<Record<string, HexPosition>>({})
+  const [provinceMapStatus, setProvinceMapStatus] = useState<'loading' | 'ready' | 'error'>('loading')
+
+  useEffect(() => {
+    onPlanChange({ version: 1, markers })
+  }, [markers, onPlanChange])
 
   const worldRef = useRef(world)
   useEffect(() => {
     worldRef.current = world
   }, [world])
 
+  const fitWorld = useCallback(() => {
+    const viewport = viewportRef.current
+    if (!viewport) return
+    const scale = Math.min(1, viewport.clientWidth / MAP_WIDTH, viewport.clientHeight / MAP_HEIGHT)
+    setWorld({ x: 0, y: 0, scale })
+  }, [])
+
+  useEffect(() => {
+    const viewport = viewportRef.current
+    if (!viewport) return
+    let previousFit = Math.min(1, viewport.clientWidth / MAP_WIDTH, viewport.clientHeight / MAP_HEIGHT)
+    fitWorld()
+    const observer = new ResizeObserver(() => {
+      const current = worldRef.current
+      if (current.x === 0 && current.y === 0 && Math.abs(current.scale - previousFit) < 0.001) fitWorld()
+      previousFit = Math.min(1, viewport.clientWidth / MAP_WIDTH, viewport.clientHeight / MAP_HEIGHT)
+    })
+    observer.observe(viewport)
+    return () => observer.disconnect()
+  }, [fitWorld])
+
+  const zoomWorld = useCallback((factor: number) => {
+    setWorld((current) => ({ ...current, scale: Math.min(3, Math.max(0.15, current.scale * factor)) }))
+  }, [])
+
   const positions = useMemo(() => {
-    const result: Record<string, HexPosition> = {}
-    for (const country of countries) result[country.name] = alignedPositions[country.name] ?? projectCountry(country.coordinates)
-    return result
-  }, [alignedPositions])
+    return Object.fromEntries(countries.map((country) => [country.name, projectCountry(country.coordinates)]))
+  }, [])
 
   const getHexCenter = useCallback((name: string) => {
     const position = positions[name]
@@ -161,64 +207,17 @@ export default function StrategicMap({ onClose }: { onClose: () => void }) {
     }
   }, [theme])
 
-  // Snap each country marker to the centre of its real country outline.
-  useEffect(() => {
-    const surface = surfaceRef.current
-    if (!surface) return
-    let cancelled = false
-    let inlineMap: SVGSVGElement | null = null
-
-    async function alignToCountryPaths() {
-      try {
-        const response = await fetch(worldMapUrl)
-        if (!response.ok) return
-        const source = new DOMParser().parseFromString(await response.text(), 'image/svg+xml').documentElement
-        if (cancelled || !surface) return
-
-        inlineMap = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
-        inlineMap.setAttribute('viewBox', `0 0 ${SOURCE_MAP_WIDTH} ${SOURCE_MAP_HEIGHT}`)
-        inlineMap.setAttribute('aria-hidden', 'true')
-        inlineMap.style.cssText = `position:absolute; width:${MAP_WIDTH}px; height:${MAP_HEIGHT}px; visibility:hidden; pointer-events:none;`
-        inlineMap.append(...Array.from(source.childNodes).map((node) => document.importNode(node, true)))
-        surface.appendChild(inlineMap)
-
-        const next: Record<string, HexPosition> = {}
-        for (const [name, pathId] of Object.entries(pathAliases)) {
-          const path = inlineMap.querySelector<SVGGraphicsElement>(`#${CSS.escape(pathId)}`)
-          if (!path) continue
-          const bounds = path.getBBox()
-          next[name] = {
-            left: ((bounds.x + bounds.width / 2) / SOURCE_MAP_WIDTH) * MAP_WIDTH - 27,
-            top: ((bounds.y + bounds.height / 2) / SOURCE_MAP_HEIGHT) * MAP_HEIGHT - 23,
-          }
-        }
-        if (!cancelled) setAlignedPositions(next)
-      } catch (error) {
-        console.warn('Country path alignment unavailable; using geographic fallback.', error)
-      } finally {
-        inlineMap?.remove()
-      }
-    }
-
-    void alignToCountryPaths()
-    return () => {
-      cancelled = true
-      inlineMap?.remove()
-    }
-  }, [])
-
   // React attaches wheel listeners as passive, so zooming needs a native non-passive one.
   useEffect(() => {
     const viewport = viewportRef.current
     if (!viewport) return
     const onWheel = (event: WheelEvent) => {
       event.preventDefault()
-      const delta = event.deltaY < 0 ? 0.12 : -0.12
-      setWorld((current) => ({ ...current, scale: Math.min(1.8, Math.max(0.7, current.scale + delta)) }))
+      zoomWorld(event.deltaY < 0 ? 1.2 : 1 / 1.2)
     }
     viewport.addEventListener('wheel', onWheel, { passive: false })
     return () => viewport.removeEventListener('wheel', onWheel)
-  }, [])
+  }, [zoomWorld])
 
   const selectedMarker = markers.find((marker) => marker.name === selectedMarkerName) ?? null
   const country = countries.find((item) => item.name === selectedCountry) ?? countries[0]
@@ -315,6 +314,7 @@ export default function StrategicMap({ onClose }: { onClose: () => void }) {
   const [accent, accentSoft, accentRgb] = themeTokens[theme]
   const rootStyle = { '--accent': accent, '--accent-soft': accentSoft, '--accent-rgb': accentRgb } as CSSProperties
   const lastMarker = markers[markers.length - 1]
+  const currentPlan: StrategicPlan = { version: 1, markers }
 
   const routes = markers.slice(0, -1).map((from, index) => {
     const to = markers[index + 1]
@@ -358,6 +358,15 @@ export default function StrategicMap({ onClose }: { onClose: () => void }) {
       <div className="sm-layout">
         <main className="sm-map-panel">
           <div className="sm-map-grid" />
+          <div className="sm-map-caption">
+            <strong>World operations</strong>
+            <span>{provinceMapStatus === 'error' ? 'Subdivision map unavailable · country view' : 'Real-world subdivisions · not game provinces'}</span>
+          </div>
+          <div className="sm-map-tools" aria-label="Map view controls">
+            <button type="button" aria-label="Zoom in" onClick={() => zoomWorld(1.2)}>+</button>
+            <button type="button" aria-label="Zoom out" onClick={() => zoomWorld(1 / 1.2)}>−</button>
+            <button type="button" onClick={fitWorld}>Fit world</button>
+          </div>
           <div className={dragging ? 'sm-map-viewport sm-dragging' : 'sm-map-viewport'} ref={viewportRef}>
             <div
               className="sm-map-surface"
@@ -365,7 +374,18 @@ export default function StrategicMap({ onClose }: { onClose: () => void }) {
               style={{ transform: `translate(calc(-50% + ${world.x}px), calc(-50% + ${world.y}px)) scale(${world.scale})` }}
               onPointerDown={startPan}
             >
-              <img className="sm-reference-map" src={worldMapUrl} alt="Political world map with country borders" draggable={false} />
+              <img className="sm-reference-map" src={worldMapUrl} alt={provinceMapStatus === 'ready' ? '' : 'Political world map with country borders'} style={{ visibility: provinceMapStatus === 'ready' ? 'hidden' : 'visible' }} draggable={false} />
+              <img
+                className="sm-province-map"
+                src={provinceMapUrl}
+                alt="Real-world states and provinces, shown as an approximation"
+                draggable={false}
+                onLoad={() => setProvinceMapStatus('ready')}
+                onError={() => {
+                  console.warn('Subdivision map unavailable; showing country view.')
+                  setProvinceMapStatus('error')
+                }}
+              />
               <span className="sm-geo-label sm-arctic">Arctic Ocean</span>
               <span className="sm-geo-label sm-atlantic">Atlantic Ocean</span>
               <span className="sm-geo-label sm-pacific">Pacific Ocean</span>
@@ -406,21 +426,6 @@ export default function StrategicMap({ onClose }: { onClose: () => void }) {
                 })}
               </div>
 
-              <div className="sm-hud">
-                <div className="sm-panel-badge">Control <strong>42%</strong> <span className="sm-value">+6%</span></div>
-                <div className="sm-panel-badge">Threat <strong>High</strong></div>
-              </div>
-              <div className="sm-map-scale">500 km</div>
-              <div className="sm-map-compass">N</div>
-
-              {connections.map((line) => (
-                <div
-                  key={`${line.left}-${line.top}`}
-                  className={`sm-connection sm-${line.tone}`}
-                  style={{ left: line.left, top: line.top, width: line.width, transform: `rotate(${line.angle}deg)` }}
-                />
-              ))}
-
               {countries.map((item) => {
                 const position = positions[item.name]
                 return (
@@ -452,7 +457,7 @@ export default function StrategicMap({ onClose }: { onClose: () => void }) {
         <aside className="sm-sidebar">
           <div className="sm-section-title" ref={frontlineRef}>
             <span>Frontline</span>
-            <span>Live</span>
+            <span>Example intel</span>
           </div>
 
           <div className="sm-cards">
@@ -555,6 +560,16 @@ export default function StrategicMap({ onClose }: { onClose: () => void }) {
             ) : (
               <div className="sm-editor-empty">Place or select an operation to edit its strategy, troops, and field notes.</div>
             )}
+          </div>
+
+          <div className="sm-plan-actions">
+            <div className="sm-editor-empty">Save operation changes before sharing or publishing.</div>
+            <button type="button" className="sm-editor-save" disabled={!markers.length} onClick={() => onPublishPlan(currentPlan)}>
+              Publish as strategy
+            </button>
+            <button type="button" className="sm-plan-share" disabled={!markers.length} onClick={() => onSharePlan(currentPlan)}>
+              Share with commander
+            </button>
           </div>
 
           <div className="sm-card sm-mission-card">

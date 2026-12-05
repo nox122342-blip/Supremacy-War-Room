@@ -26,18 +26,18 @@ export const SOURCE_MAP_WIDTH = 950
 export const SOURCE_MAP_HEIGHT = 620
 
 const playableCountries: Record<string, Coordinates> = {
-  Afghanistan: [34.5, 69.2], Algeria: [36.7, 3.1], Angola: [-8.8, 13.2], Argentina: [-34.6, -58.4],
+  Afghanistan: [34.5, 69.2], Algeria: [36.7, 3.1], Angola: [-8.9, 13.3], Argentina: [-34.6, -58.4],
   Australia: [-25.3, 133.8], Austria: [48.2, 16.4], Belarus: [53.9, 27.6], Bolivia: [-16.5, -68.1],
   Brazil: [-15.8, -47.9], Cameroon: [3.9, 11.5], Canada: [56.1, -106.3], Chad: [12.1, 15.1],
   Chile: [-33.4, -70.7], China: [35.9, 104.2], Colombia: [4.7, -74.1], Cuba: [23.1, -82.4],
   'DR Congo': [-4.3, 15.3], Egypt: [30.0, 31.2], Ethiopia: [9.0, 38.8], Finland: [60.2, 24.9],
   France: [46.2, 2.2], Germany: [51.2, 10.5], Greece: [39.1, 21.8], India: [22.6, 79.0],
-  Indonesia: [-2.5, 118.0], Iran: [32.4, 53.7], Iraq: [33.3, 44.4], Israel: [31.8, 35.2],
+  Indonesia: [-6.2, 106.8], Iran: [32.4, 53.7], Iraq: [33.3, 44.4], Israel: [31.8, 35.2],
   Italy: [41.9, 12.6], Japan: [36.2, 138.3], Kazakhstan: [48.0, 67.0], Kenya: [0.2, 37.9],
   Libya: [26.3, 17.2], Mali: [17.6, -4.0], Mexico: [23.6, -102.6], Mongolia: [46.9, 103.8],
   Morocco: [31.8, -7.1], Mozambique: [-18.7, 35.5], Myanmar: [21.9, 95.9], Namibia: [-22.6, 17.1],
   'New Zealand': [-41.3, 174.8], Nigeria: [9.1, 8.7], 'North Korea': [40.3, 127.5], Norway: [60.5, 8.5],
-  Pakistan: [30.4, 69.3], Peru: [-9.2, -75.0], Philippines: [12.9, 121.8], Poland: [52.0, 19.1],
+  Pakistan: [30.4, 69.3], Peru: [-9.2, -75.0], Philippines: [14.6, 121.0], Poland: [52.0, 19.1],
   Romania: [45.9, 24.9], Russia: [61.5, 105.3], 'Saudi Arabia': [23.9, 45.1], Serbia: [44.0, 21.0],
   'South Africa': [-30.6, 22.9], 'South Korea': [36.5, 127.9], Spain: [40.3, -3.7], Sweden: [62.0, 15.0],
   Syria: [35.0, 38.0], Thailand: [15.9, 100.9], Trinidad: [10.7, -61.2], Turkey: [39.0, 35.2],
@@ -99,32 +99,12 @@ export const countries: Country[] = Object.entries(playableCountries).map(([name
   }
 })
 
-export const pathAliases: Record<string, string> = {
-  Afghanistan: 'afghanistan', Algeria: 'algeria', Angola: 'angola', Argentina: 'argentina',
-  Australia: 'australia', Austria: 'austria', Belarus: 'belarus', Bolivia: 'bolivia', Brazil: 'brazil',
-  Cameroon: 'cameroon', Canada: 'canada', Chad: 'chad', Chile: 'chile', China: 'china', Colombia: 'colombia',
-  Cuba: 'cuba', 'DR Congo': 'drc', Egypt: 'egypt', Ethiopia: 'ethiopia', Finland: 'finland', France: 'france',
-  Germany: 'germany', Greece: 'greece', India: 'india', Indonesia: 'sumatra', Iran: 'iran', Iraq: 'iraq',
-  Israel: 'israel', Italy: 'italy', Japan: 'honshu', Kazakhstan: 'kazakhstan', Kenya: 'kenya', Libya: 'libya',
-  Mali: 'mali', Mexico: 'mexico', Mongolia: 'mongolia', Morocco: 'morocco', Mozambique: 'mozambique',
-  Myanmar: 'burma', Namibia: 'namibia', 'New Zealand': 'new zealand north island', Nigeria: 'nigeria',
-  'North Korea': 'north korea', Norway: 'norway', Pakistan: 'pakistan', Peru: 'peru', Philippines: 'luzon',
-  Poland: 'poland', Romania: 'romania', Russia: 'russia', 'Saudi Arabia': 'saudi', Serbia: 'serbia',
-  'South Africa': 'south africa', 'South Korea': 'south korea', Spain: 'spain', Sweden: 'sweden', Syria: 'syria',
-  Thailand: 'thailand', Trinidad: 'trinidad', Turkey: 'turkey', Ukraine: 'ukraine', 'United Kingdom': 'britain',
-  'United States': 'usa', Venezuela: 'venezuela', Vietnam: 'vietnam',
-}
-
 export type HexPosition = { left: number; top: number }
 
 export function projectCountry([latitude, longitude]: Coordinates): HexPosition {
-  const isAfrica = longitude >= -20 && longitude <= 55 && latitude >= -35 && latitude <= 36
-  const isMiddleEast = longitude > 25 && longitude <= 65 && latitude > 15 && latitude <= 42
-  const isSouthAsia = longitude > 65 && longitude <= 105 && latitude >= 5 && latitude <= 40
-  const regionalYOffset = isAfrica ? 30 : isMiddleEast || isSouthAsia ? 26 : 0
   return {
-    left: ((longitude + 180) / 360) * MAP_WIDTH - 27,
-    top: ((90 - latitude) / 180) * MAP_HEIGHT - 23 + regionalYOffset,
+    left: ((468 + 2.6 * longitude) / SOURCE_MAP_WIDTH) * MAP_WIDTH - HEX_WIDTH / 2,
+    top: ((340 - 3.1 * latitude) / SOURCE_MAP_HEIGHT) * MAP_HEIGHT - HEX_HEIGHT / 2,
   }
 }
 
