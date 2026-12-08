@@ -149,213 +149,21 @@ const emptyForm = {
 
 const strategiesPerPage = 16
 const defaultAccent = '#f97316'
+type AppTheme = 'tactical' | 'classic'
 
 type AccentStyle = CSSProperties & {
   '--accent-color': string
   '--accent-foreground': string
 }
 
-function SpinningGlobeMap() {
-  const canvasRef = useRef<HTMLCanvasElement>(null)
-
-  useEffect(() => {
-    const canvas = canvasRef.current
-    if (!canvas) return
-
-    const gl = canvas.getContext('webgl', { alpha: true, antialias: false, powerPreference: 'low-power' })
-    if (!gl) {
-      console.error('WebGL is unavailable; showing a static globe map.')
-      return
-    }
-
-    const compileShader = (type: number, source: string) => {
-      const shader = gl.createShader(type)
-      if (!shader) {
-        console.error('Could not create a shader for the globe map.')
-        return null
-      }
-      gl.shaderSource(shader, source)
-      gl.compileShader(shader)
-      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-        console.error('Could not compile the globe map shader.', gl.getShaderInfoLog(shader))
-        gl.deleteShader(shader)
-        return null
-      }
-      return shader
-    }
-
-    const vertexShader = compileShader(gl.VERTEX_SHADER, `
-      attribute vec2 a_position;
-      varying vec2 v_position;
-      void main() {
-        v_position = a_position;
-        gl_Position = vec4(a_position, 0.0, 1.0);
-      }
-    `)
-    const fragmentShader = compileShader(gl.FRAGMENT_SHADER, `
-      precision mediump float;
-      varying vec2 v_position;
-      uniform sampler2D u_map;
-      uniform float u_rotation;
-      void main() {
-        vec2 point = v_position;
-        float radiusSquared = dot(point, point);
-        if (radiusSquared > 1.0) discard;
-        float depth = sqrt(1.0 - radiusSquared);
-        vec3 normal = normalize(vec3(point.x, point.y, depth));
-        float longitude = atan(normal.x, normal.z);
-        float latitude = asin(clamp(normal.y, -1.0, 1.0));
-        vec2 mapUv = vec2(fract(0.5 + longitude / 6.28318530718 + u_rotation), 0.5 + latitude / 3.14159265359);
-        vec4 land = texture2D(u_map, mapUv);
-        vec3 lightDirection = normalize(vec3(-0.48, 0.56, 0.68));
-        float diffuse = max(dot(normal, lightDirection), 0.0);
-        float rim = pow(1.0 - depth, 2.2);
-        float lighting = 0.28 + diffuse * 0.72;
-        vec3 landColor = mix(vec3(0.04, 0.34, 0.48), vec3(0.58, 1.0, 0.93), lighting);
-        landColor += vec3(0.10, 0.48, 0.58) * rim;
-        gl_FragColor = vec4(landColor, land.a * lighting * 0.92);
-      }
-    `)
-
-    if (!vertexShader || !fragmentShader) return
-    const program = gl.createProgram()
-    if (!program) {
-      console.error('Could not create the globe map shader program.')
-      return
-    }
-    gl.attachShader(program, vertexShader)
-    gl.attachShader(program, fragmentShader)
-    gl.linkProgram(program)
-    gl.deleteShader(vertexShader)
-    gl.deleteShader(fragmentShader)
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-      console.error('Could not link the globe map shader program.', gl.getProgramInfoLog(program))
-      gl.deleteProgram(program)
-      return
-    }
-
-    const positionLocation = gl.getAttribLocation(program, 'a_position')
-    const rotationLocation = gl.getUniformLocation(program, 'u_rotation')
-    const mapLocation = gl.getUniformLocation(program, 'u_map')
-    const vertexBuffer = gl.createBuffer()
-    const texture = gl.createTexture()
-    if (!vertexBuffer || !texture) {
-      console.error('Could not allocate graphics resources for the globe map.')
-      gl.deleteProgram(program)
-      return
-    }
-
-    gl.bindBuffer(gl.ARRAY_BUFFER, vertexBuffer)
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW)
-    gl.useProgram(program)
-    gl.enableVertexAttribArray(positionLocation)
-    gl.vertexAttribPointer(positionLocation, 2, gl.FLOAT, false, 0, 0)
-    gl.enable(gl.BLEND)
-    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA)
-    gl.activeTexture(gl.TEXTURE0)
-    gl.bindTexture(gl.TEXTURE_2D, texture)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
-    gl.uniform1i(mapLocation, 0)
-
-    const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)')
-    const image = new Image()
-    let animationFrame: number | undefined
-    let startTime: number | undefined
-    let disposed = false
-
-    const drawFrame = (time: number) => {
-      if (disposed) return
-      const bounds = canvas.getBoundingClientRect()
-      const pixelRatio = Math.min(window.devicePixelRatio || 1, 1.5)
-      const width = Math.max(1, Math.round(bounds.width * pixelRatio))
-      const height = Math.max(1, Math.round(bounds.height * pixelRatio))
-      if (canvas.width !== width || canvas.height !== height) {
-        canvas.width = width
-        canvas.height = height
-      }
-      gl.viewport(0, 0, width, height)
-      gl.clearColor(0, 0, 0, 0)
-      gl.clear(gl.COLOR_BUFFER_BIT)
-      if (startTime !== undefined) {
-        const rotation = motionPreference.matches ? 0 : ((time - startTime) / 24000) % 1
-        gl.uniform1f(rotationLocation, rotation)
-        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
-        canvas.parentElement?.classList.add('webgl-ready')
-      }
-    }
-
-    let lastDrawTime = 0
-    const animate = (time: number) => {
-      // The globe turns once per 24 seconds, so 30 fps looks identical at half the GPU work.
-      if (time - lastDrawTime >= 32) {
-        lastDrawTime = time
-        drawFrame(time)
-      }
-      if (!motionPreference.matches && !document.hidden) {
-        animationFrame = window.requestAnimationFrame(animate)
-      }
-    }
-
-    const updateAnimation = () => {
-      if (animationFrame !== undefined) window.cancelAnimationFrame(animationFrame)
-      animationFrame = undefined
-      drawFrame(performance.now())
-      if (!motionPreference.matches && !document.hidden && startTime !== undefined) {
-        animationFrame = window.requestAnimationFrame(animate)
-      }
-    }
-
-    const resizeObserver = new ResizeObserver(updateAnimation)
-    resizeObserver.observe(canvas)
-    motionPreference.addEventListener('change', updateAnimation)
-    document.addEventListener('visibilitychange', updateAnimation)
-    image.onload = () => {
-      if (disposed) return
-      const textureCanvas = document.createElement('canvas')
-      textureCanvas.width = 512
-      textureCanvas.height = 256
-      const textureContext = textureCanvas.getContext('2d')
-      if (!textureContext) {
-        console.error('Could not prepare the globe map texture.')
-        return
-      }
-      textureContext.drawImage(image, 0, 0, textureCanvas.width, textureCanvas.height)
-      gl.bindTexture(gl.TEXTURE_2D, texture)
-      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 1)
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, textureCanvas)
-      gl.generateMipmap(gl.TEXTURE_2D)
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
-      textureCanvas.width = 0
-      textureCanvas.height = 0
-      startTime = performance.now()
-      updateAnimation()
-    }
-    image.onerror = () => console.error('Could not load the globe map texture.')
-    // Start loading the texture only once the first screen has been drawn.
-    const startLoading = () => {
-      if (!disposed) image.src = `${import.meta.env.BASE_URL}globe-map.svg`
-    }
-    const idleHandle = window.setTimeout(startLoading, 250)
-
-    return () => {
-      disposed = true
-      window.clearTimeout(idleHandle)
-      if (animationFrame !== undefined) window.cancelAnimationFrame(animationFrame)
-      resizeObserver.disconnect()
-      motionPreference.removeEventListener('change', updateAnimation)
-      document.removeEventListener('visibilitychange', updateAnimation)
-      image.onload = null
-      image.onerror = null
-      gl.deleteTexture(texture)
-      gl.deleteBuffer(vertexBuffer)
-      gl.deleteProgram(program)
-    }
-  }, [])
-
-  return <canvas ref={canvasRef} className="globe-map" aria-hidden="true" />
+function getStoredTheme(): AppTheme {
+  try {
+    const stored = localStorage.getItem('supremacy.theme')
+    return stored === 'classic' ? 'classic' : 'tactical'
+  } catch (storageError) {
+    console.error('Could not load the interface theme preference.', storageError)
+    return 'tactical'
+  }
 }
 
 function getStoredAccent() {
@@ -485,39 +293,12 @@ function App() {
   const [configuredServer, setConfiguredServer] = useState(() => localStorage.getItem('supremacy.apiUrl') || '')
   const feedRequestVersion = useRef(0)
   const menuRef = useRef<HTMLDivElement>(null)
-  const logoRef = useRef<HTMLDivElement>(null)
-  const globeAnchorRef = useRef<HTMLSpanElement>(null)
-  const [hologramBounds, setHologramBounds] = useState<CSSProperties>({ visibility: 'hidden' })
   const [accentColor, setAccentColor] = useState(getStoredAccent)
+  const [theme, setTheme] = useState<AppTheme>(getStoredTheme)
   const accentStyle: AccentStyle = {
     '--accent-color': accentColor,
     '--accent-foreground': getAccentForeground(accentColor),
   }
-
-  useEffect(() => {
-    const updateHologramBounds = () => {
-      const anchor = globeAnchorRef.current
-      if (!anchor) return
-      const bounds = anchor.getBoundingClientRect()
-      const diameter = Math.min(bounds.width, bounds.height)
-      setHologramBounds({
-        left: `${bounds.left + (bounds.width - diameter) / 2}px`,
-        top: `${bounds.top + (bounds.height - diameter) / 2}px`,
-        width: `${diameter}px`,
-        height: `${diameter}px`,
-        visibility: 'visible',
-      })
-    }
-
-    updateHologramBounds()
-    const observer = new ResizeObserver(updateHologramBounds)
-    if (logoRef.current) observer.observe(logoRef.current)
-    window.addEventListener('resize', updateHologramBounds)
-    return () => {
-      observer.disconnect()
-      window.removeEventListener('resize', updateHologramBounds)
-    }
-  }, [])
 
   useEffect(() => {
     if (!menuOpen) return
@@ -893,6 +674,16 @@ function App() {
     }
   }
 
+  const updateTheme = (nextTheme: AppTheme) => {
+    setTheme(nextTheme)
+    try {
+      localStorage.setItem('supremacy.theme', nextTheme)
+    } catch (storageError) {
+      console.error('Could not save the interface theme preference.', storageError)
+      setError('Your interface theme could not be saved on this device.')
+    }
+  }
+
   const submitAuth = async (event: FormEvent) => {
     event.preventDefault()
     setError('')
@@ -1218,19 +1009,8 @@ function App() {
   }
 
   return (
-    <div className={highPriorityOpen ? 'app-shell priority-open' : 'app-shell'} style={accentStyle}>
-      <div className="logo-background" aria-hidden="true" ref={logoRef}>
-        <span className="globe-anchor" ref={globeAnchorRef} />
-      </div>
-      <div
-        className="hologram-globe"
-        aria-hidden="true"
-        style={{ ...hologramBounds, visibility: highPriorityOpen || mapViewOpen ? 'hidden' : hologramBounds.visibility }}
-      >
-        <SpinningGlobeMap />
-        <div className="globe-map-fallback" />
-        <div className="globe-grid" />
-      </div>
+    <div className={`app-shell theme-${theme}${highPriorityOpen ? ' priority-open' : ''}`} style={accentStyle}>
+      <div className="logo-background" aria-hidden="true" />
       <header className="topbar">
         <div className="brand-wrap">
           <div className="brand-mark">SW</div>
@@ -1345,6 +1125,13 @@ function App() {
                 <div className="dropdown-section appearance-section">
                   <div>
                     <span className="eyebrow">Appearance</span>
+                    <span className="dropdown-user-name">Interface theme</span>
+                  </div>
+                  <div className="theme-picker" role="group" aria-label="Interface theme">
+                    <button className={theme === 'tactical' ? 'theme-option selected' : 'theme-option'} type="button" aria-pressed={theme === 'tactical'} onClick={() => updateTheme('tactical')}>Tactical</button>
+                    <button className={theme === 'classic' ? 'theme-option selected' : 'theme-option'} type="button" aria-pressed={theme === 'classic'} onClick={() => updateTheme('classic')}>Classic</button>
+                  </div>
+                  <div>
                     <span className="dropdown-user-name">Choose an accent</span>
                   </div>
                   <div className="accent-swatch-grid">
@@ -1484,11 +1271,12 @@ function App() {
         <main className="main-panel">
           <section className="hero-panel panel">
             <div className="hero-copy">
-              <p className="eyebrow">Tactical intelligence</p>
-              <h1>Build a smarter war plan.</h1>
+              <p className="eyebrow">{theme === 'tactical' ? 'Operations overview' : 'Tactical intelligence'}</p>
+              <h1>{theme === 'tactical' ? 'Command overview' : 'Build a smarter war plan.'}</h1>
               <p className="hero-text">
-                Share production loops, fleet tactics, diplomatic maneuvers, and logistics playbooks
-                with your alliance before the next round begins.
+                {theme === 'tactical'
+                  ? 'Review shared plans, prioritize objectives, and coordinate with your alliance.'
+                  : 'Share production loops, fleet tactics, diplomatic maneuvers, and logistics playbooks with your alliance before the next round begins.'}
               </p>
             </div>
             <div className="stats-grid">

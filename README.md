@@ -20,7 +20,7 @@ Supremacy War Room is a strategy-sharing and command-planning app for **Supremac
 - **High-priority targets** – keep up to 10 personal targets per account.
 - **Accounts** – register and sign in with a username and password. Passwords are hashed with bcrypt, and sign-in attempts are rate limited.
 - **Offline mode** – if the server is unreachable, you can still write private strategy drafts and targets, which are saved on your device.
-- **Personalization** – choose an interface accent color.
+- **Personalization** – switch between the streamlined Tactical theme and the original Classic theme in Menu → Appearance, and choose an interface accent color. Preferences are saved on this device.
 - **Responsive design** – works on phones, tablets, and desktops, with touch-friendly controls and an animated tactical-grid look.
 
 ## Get the app
