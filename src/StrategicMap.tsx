@@ -138,9 +138,7 @@ export default function StrategicMap({
 }) {
   const viewportRef = useRef<HTMLDivElement>(null)
   const surfaceRef = useRef<HTMLDivElement>(null)
-  const frontlineRef = useRef<HTMLDivElement>(null)
-  const markerMenuRef = useRef<HTMLDivElement>(null)
-  const selectModeRef = useRef<HTMLButtonElement>(null)
+  const sidebarRef = useRef<HTMLElement>(null)
 
   const [theme, setTheme] = useState<ThemeName>(readTheme)
   const [topTab, setTopTab] = useState<TopTab>('global')
@@ -245,7 +243,7 @@ export default function StrategicMap({
 
   const selectCountry = (name: string) => {
     setSelectedCountry(name)
-    if (mode !== 'select') addMarker(name, mode)
+    if (topTab === 'orders' && mode !== 'select') addMarker(name, mode)
   }
 
   const startPan = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -269,7 +267,7 @@ export default function StrategicMap({
   }
 
   const startMarkerDrag = (event: ReactPointerEvent<HTMLDivElement>, marker: PlannerMarker) => {
-    if (mode !== 'select') return
+    if (topTab !== 'orders' || mode !== 'select') return
     if (countries.some((item) => item.name === marker.name)) setSelectedCountry(marker.name)
 
     const onMove = (moveEvent: PointerEvent) => {
@@ -294,19 +292,9 @@ export default function StrategicMap({
 
   const activateTab = (tab: TopTab) => {
     setTopTab(tab)
-    if (tab === 'global') {
-      viewportRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-    } else if (tab === 'intel') {
-      frontlineRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-    } else {
-      const menu = markerMenuRef.current
-      if (menu) {
-        menu.classList.remove('sm-orders-focus')
-        void menu.offsetWidth
-        menu.classList.add('sm-orders-focus')
-        menu.scrollIntoView({ behavior: 'smooth', block: 'start' })
-      }
-      selectModeRef.current?.focus()
+    if (sidebarRef.current) sidebarRef.current.scrollTop = 0
+    if (window.matchMedia('(max-width: 1100px)').matches) {
+      sidebarRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
     }
   }
 
@@ -334,9 +322,9 @@ export default function StrategicMap({
         </div>
         <div className="sm-controls">
           <button className="sm-chip" type="button" onClick={onClose}>← War room</button>
-          <button className={topTab === 'global' ? 'sm-chip sm-active' : 'sm-chip'} type="button" onClick={() => activateTab('global')}>Global Conflict</button>
-          <button className={topTab === 'intel' ? 'sm-chip sm-active' : 'sm-chip'} type="button" onClick={() => activateTab('intel')}>Intel</button>
-          <button className={topTab === 'orders' ? 'sm-chip sm-active' : 'sm-chip'} type="button" onClick={() => activateTab('orders')}>Orders</button>
+          <button className={topTab === 'global' ? 'sm-chip sm-active' : 'sm-chip'} type="button" aria-pressed={topTab === 'global'} aria-controls="sm-global-panel" onClick={() => activateTab('global')}>Global Conflict</button>
+          <button className={topTab === 'intel' ? 'sm-chip sm-active' : 'sm-chip'} type="button" aria-pressed={topTab === 'intel'} aria-controls="sm-intel-panel" onClick={() => activateTab('intel')}>Intel</button>
+          <button className={topTab === 'orders' ? 'sm-chip sm-active' : 'sm-chip'} type="button" aria-pressed={topTab === 'orders'} aria-controls="sm-orders-panel" onClick={() => activateTab('orders')}>Orders</button>
           <div className="sm-action-toolbar" aria-label="Operation planner tools">
             <div className="sm-theme-switcher" aria-label="Interface color">
               {themeNames.map((name) => (
@@ -443,7 +431,7 @@ export default function StrategicMap({
                         selectCountry(item.name)
                       }
                     }}
-                    onContextMenu={(event) => { event.preventDefault(); removeMarker(item.name) }}
+                    onContextMenu={(event) => { event.preventDefault(); if (topTab === 'orders') removeMarker(item.name) }}
                   >
                     <span className="sm-dot" />
                     <span className="sm-label">{item.label}</span>
@@ -454,8 +442,26 @@ export default function StrategicMap({
           </div>
         </main>
 
-        <aside className="sm-sidebar">
-          <div className="sm-section-title" ref={frontlineRef}>
+        <aside className="sm-sidebar" ref={sidebarRef}>
+          <section id="sm-global-panel" className="sm-sidebar-panel" aria-label="Global conflict overview" hidden={topTab !== 'global'}>
+            <div className="sm-section-title"><span>Global Conflict</span><span>Overview</span></div>
+            <div className="sm-card">
+              <div className="sm-card-head"><span>Selected sector</span></div>
+              <div className="sm-region-name">{country.name}</div>
+              <div className="sm-mission-summary">Select a country on the map, then open Intel for its example details.</div>
+              <button type="button" className="sm-panel-action sm-editor-save" onClick={() => activateTab('intel')}>View intel</button>
+            </div>
+            <div className="sm-card sm-overview-plan">
+              <div className="sm-card-head"><span>Operation plan</span><span>{markers.length}</span></div>
+              <div className="sm-mission-summary">
+                {lastMarker ? `${markers[0].name} → ${lastMarker.name}` : 'No operations placed yet.'}
+              </div>
+              <button type="button" className="sm-panel-action sm-editor-save" onClick={() => activateTab('orders')}>Plan orders</button>
+            </div>
+          </section>
+
+          <section id="sm-intel-panel" className="sm-sidebar-panel" aria-label="Country intel" hidden={topTab !== 'intel'}>
+          <div className="sm-section-title">
             <span>Frontline</span>
             <span>Example intel</span>
           </div>
@@ -490,7 +496,11 @@ export default function StrategicMap({
             </div>
           </div>
 
-          <div className="sm-section-title" ref={markerMenuRef}>
+          <p className="sm-editor-empty">Select a country on the map to inspect its example intel. These figures are not live game data.</p>
+          </section>
+
+          <section id="sm-orders-panel" className="sm-sidebar-panel" aria-label="Operation orders" hidden={topTab !== 'orders'}>
+          <div className="sm-section-title">
             <span>Marker Menu</span>
             <span>Ground Plan</span>
           </div>
@@ -499,7 +509,6 @@ export default function StrategicMap({
             {modes.map((item) => (
               <button
                 key={item.mode}
-                ref={item.mode === 'select' ? selectModeRef : undefined}
                 className={mode === item.mode ? 'sm-mode-btn sm-active' : 'sm-mode-btn'}
                 type="button"
                 aria-pressed={mode === item.mode}
@@ -586,6 +595,7 @@ export default function StrategicMap({
                 : 'Select a region and place an operation marker to begin.'}
             </div>
           </div>
+          </section>
         </aside>
       </div>
     </section>

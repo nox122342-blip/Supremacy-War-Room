@@ -443,6 +443,10 @@
   overflow-y: auto;
 }
 
+.sm-sidebar-panel[hidden] { display: none; }
+.sm-overview-plan { margin-top: 10px; }
+.sm-panel-action { width: 100%; margin-top: 12px; }
+
 .sm-section-title {
   display: flex;
   align-items: center;
@@ -607,13 +611,6 @@
 }
 
 .sm-route-mode strong { color: var(--accent-soft); }
-
-.sm-orders-focus { animation: sm-orders-focus 1.4s ease-out; }
-
-@keyframes sm-orders-focus {
-  0%, 100% { box-shadow: none; }
-  35% { box-shadow: 0 0 0 3px rgba(var(--accent-rgb), 0.26); }
-}
 
 .sm-plan-list {
   display: grid;
